@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import type { AppConfig, PostMeta, PublishResult } from "../shared/types.ts";
 import { videoKeysIn } from "../shared/media.ts";
 import { fileDate } from "../shared/paths.ts";
 import DraftRail from "./components/DraftRail.vue";
 import EditorPopover from "./components/EditorPopover.vue";
 import Icon from "./components/Icon.vue";
+import ViewToggles from "./components/ViewToggles.vue";
 import PostEditor from "./components/PostEditor.vue";
-import PublishDialog from "./components/PublishDialog.vue";
 import TocAside from "./components/TocAside.vue";
 import TocBar from "./components/TocBar.vue";
 import VideoUploads from "./components/VideoUploads.vue";
@@ -51,6 +51,9 @@ import type { ShareSession } from "./lib/share.ts";
 import { previewSrc, setSiteUrl, showPublishedAs } from "./lib/site.ts";
 import { countWords, datePrefix, slugify } from "./lib/text.ts";
 import { usePinnedViewport } from "./lib/viewport.ts";
+
+// Publishing is occasional; its dialog loads on first open.
+const PublishDialog = defineAsyncComponent(() => import("./components/PublishDialog.vue"));
 
 type SaveState = "idle" | "saving" | "saved";
 type Toast = { message: string; kind: "info" | "error"; href?: string } | null;
@@ -920,33 +923,20 @@ async function onPublished(id: string, result: PublishResult, plan: PublishPlan)
 }
 
 const dockIdle = ref(false);
-let restingAt: [number, number] | null = null;
-const WAKE_PX = 6;
 
 function typing(event: InputEvent) {
   if (event.isTrusted && /^(?:insert|delete)/.test(event.inputType)) {
     dockIdle.value = true;
-    restingAt = null;
   }
 }
 
+// Hovering shows the hidden bars for a moment (CSS); a click outside the text
+// brings them back for good. Touch has no hover, so any tap brings them back.
 function wakeDock(event: PointerEvent) {
-  if (!dockIdle.value) {
-    return;
+  const inText = Boolean((event.target as Element | null)?.closest?.(".editor-body"));
+  if (dockIdle.value && (event.pointerType !== "mouse" || !inText)) {
+    dockIdle.value = false;
   }
-  if (event.type === "pointermove") {
-    if (event.pointerType !== "mouse") {
-      return;
-    }
-    if (!restingAt) {
-      restingAt = [event.clientX, event.clientY];
-      return;
-    }
-    if (Math.hypot(event.clientX - restingAt[0], event.clientY - restingAt[1]) < WAKE_PX) {
-      return;
-    }
-  }
-  dockIdle.value = false;
 }
 
 function leftText(event: FocusEvent) {
@@ -1005,7 +995,6 @@ const onNotice = (event: Event) => showToast((event as CustomEvent<string>).deta
 
 onMounted(() => {
   document.addEventListener("keydown", onKey);
-  document.addEventListener("pointermove", wakeDock, { passive: true });
   document.addEventListener("pointerdown", wakeDock, { passive: true });
   document.addEventListener("visibilitychange", onLeave);
   window.addEventListener("pagehide", onLeave);
@@ -1027,7 +1016,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener("keydown", onKey);
-  document.removeEventListener("pointermove", wakeDock);
   document.removeEventListener("pointerdown", wakeDock);
   document.removeEventListener("visibilitychange", onLeave);
   window.removeEventListener("pagehide", onLeave);
@@ -1042,6 +1030,7 @@ onBeforeUnmount(() => {
   <div v-else class="app" :data-focus="settings.focusMode">
     <DraftRail
       v-if="!settings.focusMode"
+      :class="{ 'is-idle': dockIdle && !menuOpen }"
       :drafts="drafts"
       :current-id="currentId"
       @select="(id) => void selectDraft(id)"
@@ -1055,7 +1044,7 @@ onBeforeUnmount(() => {
         v-if="settings.focusMode && !menuOpen"
         ref="focusButton"
         type="button"
-        class="menu-btn"
+        :class="['menu-btn', { 'is-idle': dockIdle }]"
         title="Menu — ⌘\"
         aria-label="Open menu"
         @click="menuOpen = true"
@@ -1091,6 +1080,7 @@ onBeforeUnmount(() => {
                 :lang="current.meta.lang || 'en'"
                 :dark="dark"
                 :toolbar="!settings.focusMode"
+                :dim="settings.dimText"
                 :video-name="namedSlug(current)"
                 :on-uploaded="recordVideo"
                 @change="onEditorChange"
@@ -1131,6 +1121,8 @@ onBeforeUnmount(() => {
                 {{ saveState === "saving" ? "Saving…" : `${words} words` }}
               </span>
               <span class="tool-sep" />
+              <ViewToggles :settings="settings" :dark="dark" @settings="updateSettings" />
+              <span class="tool-sep" />
               <button
                 ref="menuButton"
                 type="button"
@@ -1156,6 +1148,7 @@ onBeforeUnmount(() => {
       :meta="current.meta"
       :slug="current.slug"
       :settings="settings"
+      :dark="dark"
       :share="shareState"
       :exporting="exporting"
       :done="justDone"

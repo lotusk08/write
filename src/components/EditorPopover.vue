@@ -12,6 +12,7 @@ import Section from "./panels/Section.vue";
 import SharePanel from "./panels/SharePanel.vue";
 import SiteFiles from "./SiteFiles.vue";
 import SiteVideos from "./SiteVideos.vue";
+import ViewToggles from "./ViewToggles.vue";
 import type { DoneAction, ExportFormat, ShareState } from "./types.ts";
 
 const props = withDefaults(
@@ -22,6 +23,7 @@ const props = withDefaults(
     meta: PostMeta;
     slug: string;
     settings: Settings;
+    dark: boolean;
     share: ShareState;
     exporting: boolean;
     done?: DoneAction | null;
@@ -50,9 +52,6 @@ const panel = ref<HTMLDivElement | null>(null);
 const frame = ref<DOMRect | null>(null);
 const chosen = ref<ExportFormat[]>([]);
 const sheet = useMediaQuery(PHONE_QUERY);
-
-const systemDark = useMediaQuery("(prefers-color-scheme: dark)");
-const scheme = computed(() => (props.settings.theme === "system" ? (systemDark.value ? "dark" : "light") : props.settings.theme));
 
 const DONE_TEXT: Record<DoneAction, string> = {
   share: "Share link copied",
@@ -216,27 +215,12 @@ onBeforeUnmount(stop);
           </button>
         </div>
         <div class="foot-tools">
-          <button
-            type="button"
-            class="btn icon ghost"
-            title="Focus mode — hides the toolbar and the draft rail"
-            aria-label="Focus mode"
-            :aria-pressed="settings.focusMode"
-            @click="emit('settings', { focusMode: !settings.focusMode })"
-          >
-            <Icon name="focus" />
-          </button>
           <SiteFiles @open="(path) => emit('site', path)" @pinned="(written) => emit('pinned', written)" />
           <SiteVideos />
-          <button
-            type="button"
-            class="btn icon ghost"
-            :title="scheme === 'dark' ? 'Switch to light' : 'Switch to dark'"
-            :aria-label="scheme === 'dark' ? 'Switch to light' : 'Switch to dark'"
-            @click="emit('settings', { theme: scheme === 'dark' ? 'light' : 'dark' })"
-          >
-            <Icon :name="scheme === 'dark' ? 'sun' : 'moon'" />
-          </button>
+          <template v-if="settings.focusMode">
+            <span class="tool-sep" />
+            <ViewToggles :settings="settings" :dark="dark" @settings="(patch) => emit('settings', patch)" />
+          </template>
         </div>
         <span class="sr-only" role="status">{{ done ? DONE_TEXT[done] : "" }}</span>
       </footer>

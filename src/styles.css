@@ -38,6 +38,14 @@
   --tool-size: 28px;
 
   --placeholder: color-mix(in srgb, var(--text) 30%, transparent);
+
+  /* Motion: every transition and animation draws from these. */
+  --dur-quick: 120ms; /* hover, press, colour */
+  --dur-base: 200ms; /* things appearing */
+  --dur-slow: 320ms; /* things moving into place */
+  --dur-hide: 480ms; /* things stepping aside, unhurried */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 @media (pointer: coarse) {
@@ -123,8 +131,8 @@ textarea {
 .menu-btn {
   position: absolute;
   z-index: 15;
-  top: 14px;
-  right: 16px;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + var(--app-bottom, 0px));
   display: flex;
   width: var(--control-h);
   height: var(--control-h);
@@ -137,7 +145,19 @@ textarea {
   color: var(--muted);
   box-shadow: var(--shadow-card);
   cursor: pointer;
-  transition: color 120ms ease, background 120ms ease;
+  transition:
+    color var(--dur-quick) ease,
+    background var(--dur-quick) ease,
+    opacity var(--dur-base) ease,
+    transform var(--dur-slow) var(--ease-out);
+}
+
+.menu-btn.is-idle:not(:hover, :focus-visible) {
+  opacity: 0;
+  transform: translateY(10px);
+  transition:
+    opacity var(--dur-hide) ease var(--dur-quick),
+    transform var(--dur-hide) var(--ease-in-out) var(--dur-quick);
 }
 
 .menu-btn:hover {
@@ -204,7 +224,7 @@ textarea {
   background: none;
   padding-inline: 0;
   box-shadow: none;
-  transition: border-color 120ms ease;
+  transition: border-color var(--dur-quick) ease;
 }
 
 .popover-body .input:focus,
@@ -270,7 +290,7 @@ textarea {
   color: var(--muted);
   cursor: pointer;
   font-size: var(--text-sm);
-  transition: background 120ms ease, color 120ms ease;
+  transition: background var(--dur-quick) ease, color var(--dur-quick) ease;
 }
 
 .post-option:not(.is-on, :disabled):hover,
@@ -359,7 +379,7 @@ textarea {
   background: none;
   color: var(--faint);
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background var(--dur-quick) ease, color var(--dur-quick) ease;
 }
 
 .export-format:disabled {
@@ -521,8 +541,8 @@ textarea {
   background: var(--panel);
   color: var(--faint);
   cursor: pointer;
-  transition: transform 130ms ease, margin-top 150ms ease, border-color 130ms ease,
-    background 130ms ease, color 130ms ease;
+  transition: transform var(--dur-quick) ease, margin-top var(--dur-quick) ease, border-color var(--dur-quick) ease,
+    background var(--dur-quick) ease, color var(--dur-quick) ease;
 }
 
 .rail-tab.is-open {
@@ -608,7 +628,7 @@ textarea {
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
+  transition: opacity var(--dur-quick) ease, color var(--dur-quick) ease, background var(--dur-quick) ease;
 }
 
 .rail-tab.is-open:hover .rail-tab-delete,
@@ -763,11 +783,31 @@ textarea {
   border-top: 1px solid var(--border);
   border-radius: 0 0 var(--radius) var(--radius);
   background: var(--panel);
-  transition: opacity 240ms ease;
 }
 
-.card-dock.is-idle:not(:focus-within) {
+/* While typing, the draft tabs and the editor bar slip away; hovering their
+   spot brings them back. */
+.rail,
+.card-dock {
+  transition:
+    opacity var(--dur-base) ease,
+    transform var(--dur-slow) var(--ease-out);
+}
+
+.card-dock.is-idle:not(:hover, :focus-within),
+.rail.is-idle:not(:hover, :focus-within) {
   opacity: 0;
+  transition:
+    opacity var(--dur-hide) ease var(--dur-quick),
+    transform var(--dur-hide) var(--ease-in-out) var(--dur-quick);
+}
+
+.rail.is-idle:not(:hover, :focus-within) {
+  transform: translateX(-12px);
+}
+
+.card-dock.is-idle:not(:hover, :focus-within) {
+  transform: translateY(10px);
 }
 
 .card-dock .source-note {
@@ -804,7 +844,7 @@ textarea {
   font-size: var(--text-md);
   font-weight: 500;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background var(--dur-quick) ease, border-color var(--dur-quick) ease, color var(--dur-quick) ease;
 }
 
 .btn:hover:not(:disabled, [aria-disabled="true"]) {
@@ -862,7 +902,7 @@ textarea {
   border-radius: var(--radius);
   background: var(--panel);
   font-size: var(--text-md);
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color var(--dur-quick) ease, box-shadow var(--dur-quick) ease;
 }
 
 .input::placeholder {
@@ -918,7 +958,7 @@ textarea {
   background: none;
   color: var(--muted);
   cursor: pointer;
-  transition: background 100ms ease, color 100ms ease;
+  transition: background var(--dur-quick) ease, color var(--dur-quick) ease;
 }
 
 .tool:hover {
@@ -977,7 +1017,7 @@ textarea {
   padding: 6px 8px 10px 16px;
   color: var(--muted);
   font-size: var(--text-md);
-  transition: background 200ms ease;
+  transition: background var(--dur-base) ease;
 }
 
 .toc-bar.is-scrolled {
@@ -1015,7 +1055,7 @@ textarea {
   overflow-wrap: anywhere;
   text-align: left;
   text-wrap: pretty;
-  transition: opacity 300ms ease, color 300ms ease, border-color 300ms ease;
+  transition: opacity var(--dur-slow) ease, color var(--dur-slow) ease, border-color var(--dur-slow) ease;
 }
 
 .toc-link.level-3 {
@@ -1108,6 +1148,22 @@ textarea {
   color: var(--accent);
 }
 
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    scale: 0.98;
+    translate: 0 6px;
+  }
+}
+
+.popover,
+.dialog,
+.menu,
+.toast,
+.bubble {
+  animation: rise-in var(--dur-base) var(--ease-out);
+}
+
 @keyframes toc-fade-up {
   from {
     opacity: 0;
@@ -1164,6 +1220,21 @@ textarea {
   border-color: transparent;
   background: none;
   box-shadow: none;
+}
+
+/* Room below the last line so the floating menu button never covers it. */
+.app[data-focus="true"] .editor-body {
+  padding-bottom: calc(var(--control-h) + 48px);
+}
+
+/* Touch screens can't hover, so a hidden bar ignores taps until the text is
+   tapped (which brings it back) rather than firing an unseen button. */
+@media (hover: none) {
+  .card-dock.is-idle,
+  .rail.is-idle,
+  .menu-btn.is-idle {
+    pointer-events: none;
+  }
 }
 
 .editor-body {
@@ -1556,6 +1627,83 @@ textarea {
   color: var(--accent);
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
+}
+
+/* Dim text: everything fades but the sentence being written (see editor/dim.ts). */
+.editor-host[data-dim] .post-body {
+  --dimmed: color-mix(in srgb, var(--text) 26%, var(--bg));
+}
+
+.editor-host[data-dim][data-tick] .post-body {
+  --dimmed: color-mix(in srgb, var(--text) 26.5%, var(--bg));
+}
+
+/* Text only: the editor's own controls (contenteditable="false") keep their colours. */
+.editor-host[data-dim] .post-body,
+.editor-host[data-dim] .post-body :not([contenteditable="false"], [contenteditable="false"] *) {
+  color: var(--dimmed);
+}
+
+.editor-host[data-dim] {
+  --caret: var(--accent);
+}
+
+.editor-host[data-dim] .post-body :is(img, video, iframe, canvas, svg, .block-preview) {
+  opacity: 0.2;
+  transition: opacity var(--dur-quick) ease;
+}
+
+.editor-host[data-dim] .post-body figure:focus :is(img, video, iframe, canvas, svg) {
+  opacity: 1;
+}
+
+/* The drawn caret (see editor/caret.ts): it leans for italic, thickens for bold. */
+.editor-host {
+  position: relative;
+}
+
+.editor-host[data-caret] .post-body {
+  caret-color: transparent;
+}
+
+/* Fields the editor puts inside the post (alt text, captions) keep the native caret. */
+.editor-host[data-caret] .post-body [contenteditable="false"],
+.editor-host[data-caret] .post-body :is(input, textarea) {
+  caret-color: var(--caret, var(--text));
+}
+
+.editor-caret {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--caret, var(--text));
+  pointer-events: none;
+  transform-origin: 0 100%;
+  animation: caret-blink 1.06s steps(1) 0.5s infinite;
+}
+
+.editor-caret.is-bold {
+  width: 3px;
+  margin-left: -1.5px;
+}
+
+/* Lean with the letters, pivoting at the baseline. */
+.editor-caret.is-italic {
+  rotate: 12deg;
+}
+
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+::highlight(write-sentence) {
+  color: var(--text);
 }
 
 .editor-host .post-body mark {
@@ -1966,7 +2114,7 @@ textarea {
   cursor: pointer;
   font-size: var(--text-sm);
   font-weight: 500;
-  transition: color 140ms ease;
+  transition: color var(--dur-quick) ease;
 }
 
 .toggle button.is-on {
@@ -1989,14 +2137,24 @@ textarea {
   background: var(--hover);
   box-shadow: inset 0 0 0 1px var(--border);
   transform: translateX(calc(100% * var(--at)));
-  transition: transform 160ms ease;
+  transition: transform var(--dur-quick) ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card-dock,
-  .toggle-knob,
-  .publish-details summary::before {
-    transition: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+
+  .rail.is-idle:not(:hover, :focus-within),
+  .card-dock.is-idle:not(:hover, :focus-within),
+  .menu-btn.is-idle:not(:hover, :focus-visible) {
+    transform: none;
   }
 }
 
@@ -2241,7 +2399,7 @@ textarea {
   border-bottom: 1.5px solid var(--faint);
   content: "";
   transform: rotate(-45deg);
-  transition: transform 120ms ease;
+  transition: transform var(--dur-quick) ease;
 }
 
 .publish-details[open] > summary::before {
@@ -2655,7 +2813,7 @@ textarea {
   overflow: visible;
 }
 
-.editor-host .post-body:has(> p:only-child > br:only-child)::before {
+.editor-host[data-blank] .post-body::before {
   position: absolute;
   color: var(--placeholder);
   content: "Write in Markdown";

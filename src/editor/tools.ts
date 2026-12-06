@@ -54,26 +54,53 @@ export function emptyTools(): ToolState {
   };
 }
 
-export function readTools(root: HTMLElement): ToolState {
-  const range = selectionIn(root);
+function insideOf(root: HTMLElement, range: Range | null, selector: string): boolean {
   const at = range
     ? range.startContainer.nodeType === 1
       ? (range.startContainer as Element)
       : range.startContainer.parentElement
     : null;
-  const inside = (selector: string) => {
-    const found = at?.closest(selector);
-    return Boolean(found && found !== root && root.contains(found));
+  const found = at?.closest(selector);
+  return Boolean(found && found !== root && root.contains(found));
+}
+
+/** Whether what is typed next comes out bold and italic, pending marks included. */
+export function typingMarks(root: HTMLElement): { bold: boolean; italic: boolean } {
+  const range = selectionIn(root);
+  if (!range) {
+    return { bold: false, italic: false };
+  }
+  return {
+    bold: isFormatted("bold"),
+    italic: inStyledItalic(root) ? insideOf(root, range, "em, i") : isFormatted("italic"),
   };
+}
+
+/**
+ * How the next letters will look: bold and italic as drawn, pending marks
+ * included. Unlike the toolbar's italic, this counts text a quote sets in
+ * italics (author, poem), so the caret matches the letters beside it.
+ */
+export function lookOfTyping(root: HTMLElement): { bold: boolean; italic: boolean } {
+  if (!selectionIn(root)) {
+    return { bold: false, italic: false };
+  }
+  return { bold: isFormatted("bold"), italic: isFormatted("italic") };
+}
+
+export function readTools(root: HTMLElement): ToolState {
+  const range = selectionIn(root);
+  const inside = (selector: string) => insideOf(root, range, selector);
   const quote = quoteAt(root);
   const gallery = galleryAt(root);
   const run = imageRun(root);
   const note = quote?.getAttribute("data-note");
   const typing = Boolean(range);
+  const marks = typingMarks(root);
   return {
     heading: headingLevel(root),
-    bold: typing && isFormatted("bold"),
-    italic: typing && (inStyledItalic(root) ? inside("em, i") : isFormatted("italic")),
+    bold: marks.bold,
+    italic: marks.italic,
     strike: typing && isFormatted("strikeThrough"),
     superscript: typing && isFormatted("superscript"),
     subscript: typing && isFormatted("subscript"),

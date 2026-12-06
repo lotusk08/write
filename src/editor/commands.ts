@@ -159,9 +159,11 @@ function liftPart(mark: HTMLElement, range: Range): void {
   const after = document.createRange();
   after.setStart(range.endContainer, range.endOffset);
   after.setEnd(mark, mark.childNodes.length);
+  // The later piece first: cutting the earlier one splits the shared text node
+  // and would shift the later piece's offsets.
   for (const [part, place] of [
-    [before, "before"],
     [after, "after"],
+    [before, "before"],
   ] as const) {
     if (mark.contains(part.startContainer) && mark.contains(part.endContainer) && part.toString()) {
       const piece = mark.cloneNode(false) as HTMLElement;
@@ -172,12 +174,41 @@ function liftPart(mark: HTMLElement, range: Range): void {
   unwrap(mark);
 }
 
+// After marking the word around a bare caret, put the caret back where it was:
+// leaving the word selected would let the next key replace it. Marks move and
+// split text nodes but never change the block's text, so a character offset
+// into the block survives them.
+function textOffsetIn(block: Node, node: Node, offset: number): number {
+  const before = document.createRange();
+  before.setStart(block, 0);
+  before.setEnd(node, offset);
+  return before.toString().length;
+}
+
+function caretInto(element: Node, offset: number): void {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let left = offset;
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (left <= node.length) {
+      const caret = document.createRange();
+      caret.setStart(node, left);
+      caret.collapse(true);
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(caret);
+      return;
+    }
+    left -= node.length;
+  }
+}
+
 export function toggleInline(root: HTMLElement, tag: string): boolean {
   const selected = selectionIn(root);
   const range = selected?.collapsed ? wordAround(selected) ?? selected : selected;
   if (!range) {
     return false;
   }
+  const block = selected?.collapsed && range !== selected ? currentTextblock(root) : null;
+  const caret = block ? { block, at: textOffsetIn(block, selected!.startContainer, selected!.startOffset) } : null;
   const existing = closestIn(root, elementOf(range.startContainer), tag);
   const whole = document.createRange();
   if (existing) {
@@ -193,6 +224,9 @@ export function toggleInline(root: HTMLElement, tag: string): boolean {
       }
       liftPart(existing, inside);
     }
+    if (caret) {
+      caretInto(caret.block, caret.at);
+    }
     notify(root);
     return true;
   }
@@ -207,11 +241,15 @@ export function toggleInline(root: HTMLElement, tag: string): boolean {
     part.insertNode(element);
     return element;
   });
-  const marked = document.createRange();
-  marked.setStartBefore(made[0]);
-  marked.setEndAfter(made[made.length - 1]);
-  window.getSelection()?.removeAllRanges();
-  window.getSelection()?.addRange(marked);
+  if (caret) {
+    caretInto(caret.block, caret.at);
+  } else {
+    const marked = document.createRange();
+    marked.setStartBefore(made[0]);
+    marked.setEndAfter(made[made.length - 1]);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(marked);
+  }
   notify(root);
   return true;
 }

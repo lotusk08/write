@@ -1,8 +1,16 @@
 diff --git a/node_modules/@erag/text-editor-vue/dist/text-editor-vue.js b/node_modules/@erag/text-editor-vue/dist/text-editor-vue.js
-index 4a763e7..f219c39 100644
+index 4a763e7..5b04732 100644
 --- a/node_modules/@erag/text-editor-vue/dist/text-editor-vue.js
 +++ b/node_modules/@erag/text-editor-vue/dist/text-editor-vue.js
-@@ -1564,7 +1564,7 @@ function Wn(e, t, n, r) {
+@@ -1119,6 +1119,7 @@ function Cn(e, t) {
+ 		i.value = r, n.value && (n.value.innerHTML = r, Ue(a, n.value)), d();
+ 	}
+ 	function d() {
++		if (e.value.statusbar === !1) return;
+ 		a.value = n.value ? ue(n.value) : {
+ 			words: 0,
+ 			characters: 0
+@@ -1564,7 +1565,7 @@ function Wn(e, t, n, r) {
  }
  //#endregion
  //#region src/composables/useEditorSelection.ts
@@ -11,7 +19,19 @@ index 4a763e7..f219c39 100644
  	let t = T(null), n = T({
  		path: "p",
  		commands: {},
-@@ -1585,7 +1585,7 @@ function Gn(e) {
+@@ -1576,7 +1577,10 @@ function Gn(e) {
+ 		n && (t.value = n);
+ 	}
+ 	function a() {
+-		return e.value ? Ue(t.value, e.value) : !1;
++		if (!e.value) return !1;
++		let s = window.getSelection();
++		if (document.activeElement === e.value && s?.rangeCount && e.value.contains(s.getRangeAt(0).commonAncestorContainer)) return i(), !0;
++		return Ue(t.value, e.value);
+ 	}
+ 	function o() {
+ 		cancelAnimationFrame(r), r = requestAnimationFrame(() => {
+@@ -1585,7 +1589,7 @@ function Gn(e) {
  			n.value = {
  				path: Ge(e.value),
  				insideTable: !!t?.closest("table"),
@@ -20,7 +40,7 @@ index 4a763e7..f219c39 100644
  					"bold",
  					"italic",
  					"underline",
-@@ -1599,7 +1599,7 @@ function Gn(e) {
+@@ -1599,7 +1603,7 @@ function Gn(e) {
  					"bullist",
  					"numlist",
  					"checklist"
@@ -29,7 +49,7 @@ index 4a763e7..f219c39 100644
  			}, i();
  		});
  	}
-@@ -7165,7 +7165,7 @@ var cl = /* @__PURE__ */ d({
+@@ -7165,7 +7169,7 @@ var cl = /* @__PURE__ */ d({
  		"image-remove"
  	],
  	setup(t, { expose: l, emit: d }) {
@@ -38,7 +58,16 @@ index 4a763e7..f219c39 100644
  			root: w.root,
  			config: oe,
  			locked: z,
-@@ -7676,7 +7676,7 @@ var cl = /* @__PURE__ */ d({
+@@ -7347,7 +7351,7 @@ var cl = /* @__PURE__ */ d({
+ 			return t ? (e.preventDefault(), Sn.has(t) ? be(t) : ye(t), !0) : !1;
+ 		}
+ 		function Fe(e) {
+-			if (x("keydown", e), !(z.value || W.handleKeydown(e) || G.handleKeydown(e) || W.handleRemoval(e) || G.handleRemoval(e))) {
++			if (x("keydown", e), !(e.defaultPrevented || z.value || W.handleKeydown(e) || G.handleKeydown(e) || W.handleRemoval(e) || G.handleRemoval(e))) {
+ 				if (w.root.value && De(w.root.value, e)) {
+ 					J();
+ 					return;
+@@ -7676,7 +7680,7 @@ var cl = /* @__PURE__ */ d({
  			config: k(S),
  			"link-initial": k(he),
  			html: k(w).html.value,

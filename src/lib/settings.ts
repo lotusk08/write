@@ -10,6 +10,7 @@ export interface Settings {
   imagesDir: string;
   publishTarget: "posts" | "drafts";
   focusMode: boolean;
+  dimText: boolean;
 }
 
 const KEY = "write:settings";
@@ -24,6 +25,7 @@ const defaultSettings: Settings = {
   imagesDir: "public/assets/img/post",
   publishTarget: "posts",
   focusMode: false,
+  dimText: false,
 };
 
 export function loadSettings(): Settings {

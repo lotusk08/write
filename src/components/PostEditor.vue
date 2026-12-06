@@ -31,11 +31,13 @@ import { dropSpot, markSpot } from "../editor/drag.ts";
 import { embedField, mergeExtra, videoFields } from "../editor/blog.ts";
 import { editorInit } from "../editor/config.ts";
 import { decorate, Previews, releasePhotos } from "../editor/decorate.ts";
+import { drawnCaret } from "../editor/caret.ts";
+import { sentenceFocus } from "../editor/dim.ts";
 import type { JSONContent } from "../editor/doc.ts";
 import { History, placeCaretAt, readCaret, type Snapshot } from "../editor/history.ts";
 import { handleInput, handleKeydown } from "../editor/keys.ts";
 import { pasteClipboard } from "../editor/paste.ts";
-import { emptyTools, readTools, type ToolState } from "../editor/tools.ts";
+import { emptyTools, lookOfTyping, readTools, type ToolState } from "../editor/tools.ts";
 import SelectionBubble from "./SelectionBubble.vue";
 import Toolbar from "./Toolbar.vue";
 import { useVideoUploads, type VideoSource } from "./useVideoUploads.ts";
@@ -46,6 +48,7 @@ const props = defineProps<{
   lang: string;
   dark: boolean;
   toolbar: boolean;
+  dim?: boolean;
   videoName?: string;
   onUploaded?: (url: string, draftId: string) => void;
 }>();
@@ -56,6 +59,7 @@ const TASK_BOX_PX = 24;
 
 const editor = ref<EditorInstance | null>(null);
 const root = shallowRef<HTMLElement | null>(null);
+const host = ref<HTMLDivElement | null>(null);
 const html = ref(docToHtml(props.doc));
 const tools = ref<ToolState>(emptyTools());
 const previews = new Previews();
@@ -183,8 +187,30 @@ function setDoc(doc: JSONContent): void {
   void nextTick(redecorate);
 }
 
+let dimmer: ReturnType<typeof sentenceFocus> | null = null;
+let caret: ReturnType<typeof drawnCaret> | null = null;
+let blankWatch: MutationObserver | null = null;
+
+// The "Write in Markdown" placeholder shows only while the post holds a single
+// empty paragraph. CSS can't tell (`:only-child` ignores text, so a paragraph
+// with text and Safari's trailing <br> looked empty), hence a class.
+function markBlank(element: HTMLElement, wrapper: HTMLElement): void {
+  const only = element.children.length === 1 ? element.firstElementChild : null;
+  const blank = only?.tagName === "P" && !only.textContent && !only.querySelector("img, video, iframe");
+  wrapper.toggleAttribute("data-blank", blank);
+}
+
 function onReady(element: HTMLElement): void {
   root.value = element;
+  dimmer?.stop();
+  const wrapper = host.value ?? element;
+  dimmer = sentenceFocus(element, wrapper, () => Boolean(props.dim), () => props.lang);
+  markBlank(element, wrapper);
+  caret?.stop();
+  caret = drawnCaret(element, wrapper, () => lookOfTyping(element));
+  blankWatch?.disconnect();
+  blankWatch = new MutationObserver(() => markBlank(element, wrapper));
+  blankWatch.observe(element, { childList: true, subtree: true, characterData: true });
   openEditors.set(props.draftId, element);
   document.execCommand("defaultParagraphSeparator", false, "p");
   element.setAttribute("lang", props.lang);
@@ -631,11 +657,19 @@ function run(command: (element: HTMLElement) => unknown): void {
   before("command");
   command(element);
   refreshTools();
+  caret?.refresh();
 }
 
 watch(
   () => props.lang,
-  (lang) => root.value?.setAttribute("lang", lang),
+  (lang) => {
+    root.value?.setAttribute("lang", lang);
+    dimmer?.refresh();
+  },
+);
+watch(
+  () => props.dim,
+  () => dimmer?.refresh(),
 );
 watch(
   () => props.dark,
@@ -656,6 +690,9 @@ onBeforeUnmount(() => {
   document.removeEventListener("copy", onClipboard);
   document.removeEventListener("cut", onClipboard);
   dropMark.remove();
+  dimmer?.stop();
+  caret?.stop();
+  blankWatch?.disconnect();
   window.cancelAnimationFrame(frame);
   window.cancelAnimationFrame(toolsFrame);
   queueMicrotask(releasePhotos);
@@ -679,7 +716,7 @@ const openEditors = new Map<string, HTMLElement>();
 </script>
 
 <template>
-  <div class="editor-host">
+  <div ref="host" class="editor-host">
     <Editor
       ref="editor"
       :model-value="html"

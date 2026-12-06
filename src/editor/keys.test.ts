@@ -339,6 +339,29 @@ describe("toolbar commands", () => {
     expect(markdown()).toBe("`alpha `<mark>`beta`</mark>\n\n`gamma`");
   });
 
+  it("marking the word under a bare caret leaves the caret where it was, so typing never replaces the word", () => {
+    const caret = () => {
+      const selection = window.getSelection()!;
+      const before = document.createRange();
+      before.setStart(root.querySelector("p")!, 0);
+      before.setEnd(selection.focusNode!, selection.focusOffset);
+      return [selection.isCollapsed, before.toString()];
+    };
+    load("alpha beta gamma");
+    caretAfter("be");
+    toggleInline(root, "mark");
+    expect(markdown()).toBe("alpha <mark>beta</mark> gamma");
+    expect(caret()).toEqual([true, "alpha be"]);
+    toggleInline(root, "mark");
+    expect(markdown()).toBe("alpha beta gamma");
+    expect(caret()).toEqual([true, "alpha be"]);
+    load("<mark>alpha beta gamma</mark>");
+    caretAfter("be");
+    toggleInline(root, "mark");
+    expect(markdown()).toBe("<mark>alpha </mark>beta<mark> gamma</mark>");
+    expect(caret()).toEqual([true, "alpha be"]);
+  });
+
   it("a list switches kind as a whole, and comes off as paragraphs", () => {
     load("- a\n- b");
     caretAfter("a");
