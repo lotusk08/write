@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import Icon from "./Icon.vue";
 import { addPasskey, passkeysAvailable, signInWithPasskey } from "../lib/passkey.ts";
 
 const password = defineModel<string>({ required: true });
-defineProps<{ id: string; disabled?: boolean }>();
+defineProps<{ id: string; disabled?: boolean; inline?: boolean }>();
 const emit = defineEmits<{ submit: []; session: [token: string]; error: [message: string] }>();
 
 const field = ref<HTMLInputElement | null>(null);
@@ -28,8 +29,8 @@ defineExpose({ focus: () => field.value?.focus() });
 </script>
 
 <template>
-  <div class="field sign-in">
-    <label :for="id">Password</label>
+  <div :class="['field sign-in', { 'is-inline': inline }]">
+    <label :for="id" :class="{ 'sr-only': inline }">Password</label>
     <div class="password-row">
       <input
         :id="id"
@@ -38,12 +39,23 @@ defineExpose({ focus: () => field.value?.focus() });
         class="input"
         type="password"
         autocomplete="current-password"
+        :placeholder="inline ? 'Password' : undefined"
         :autofocus="!canPasskey"
         @keydown.enter.prevent="emit('submit')"
       />
-      <button v-if="canPasskey" type="button" class="btn" :disabled="disabled || busy" @click="withPasskey(signInWithPasskey)">
-        Passkey
+      <button
+        v-if="canPasskey"
+        type="button"
+        :class="['btn', { 'icon passkey-icon': inline }]"
+        :disabled="disabled || busy"
+        :aria-label="inline ? 'Use a passkey' : undefined"
+        :title="inline ? 'Use a passkey' : undefined"
+        @click="withPasskey(signInWithPasskey)"
+      >
+        <Icon v-if="inline" name="fingerprint" :size="18" />
+        <template v-else>Passkey</template>
       </button>
+      <slot name="end" />
     </div>
     <button
       v-if="canPasskey && password"

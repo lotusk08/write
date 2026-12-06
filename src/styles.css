@@ -160,6 +160,12 @@ textarea {
     transform var(--dur-hide) var(--ease-in-out) var(--dur-quick);
 }
 
+/* Stays in place under the open menu, so the menu has something to rise from. */
+.menu-btn.is-covered {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .menu-btn:hover {
   background: var(--hover);
   color: var(--text);
@@ -190,15 +196,24 @@ textarea {
   justify-content: flex-end;
 }
 
+/* "Open content to edit" starts at the left edge, in line with the buttons
+   above; the icons gather at the right with even room between them. */
 .foot-tools {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 
-.foot-tools .site-open {
+.foot-tools .btn.site-open {
   min-width: 0;
   flex: 1;
+  justify-content: flex-start;
+  padding-inline: 8px;
+  margin-left: -8px;
+}
+
+.foot-tools .tool-sep {
+  margin: 0 2px;
 }
 
 .foot-tools > .btn.icon {
@@ -206,14 +221,206 @@ textarea {
   color: var(--muted);
 }
 
+/* Locked features look inactive but stay clickable: a click opens the unlock
+   section at the foot of the menu instead. */
+.popover-foot .btn.is-locked,
+.popover-foot .btn.is-locked:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--sunken);
+  color: var(--faint);
+}
+
+.popover-foot .btn.ghost.is-locked,
+.popover-foot .btn.ghost.is-locked:hover:not(:disabled) {
+  background: none;
+  color: color-mix(in srgb, var(--faint) 70%, transparent);
+}
+
+.popover-foot .btn.is-locked:hover:not(:disabled) {
+  color: var(--muted);
+}
+
+/* The unlock section slides open under the footer row. */
+/* Footer rows sit 11px apart (14px between what the eye sees). The unlock
+   section takes that room only while it is open. */
+.popover-foot > * + * {
+  margin-top: 11px;
+}
+
+.popover-foot > .unlock-drawer {
+  margin-top: 0;
+}
+
+.popover-foot > .unlock-drawer.is-open {
+  margin-top: 11px;
+}
+
+/* The tools row ends in text with 3px of air below it; ending the menu,
+   that air counts toward the bottom edge. */
+.popover-foot:not(:has(.unlock-drawer.is-open)) {
+  padding-bottom: 11px;
+}
+
+.unlock-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--dur-slow) var(--ease-out),
+    margin-top var(--dur-slow) var(--ease-out),
+    opacity var(--dur-base) ease;
+}
+
+.unlock-drawer.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.unlock-body {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.unlock-drawer .sign-in {
+  margin-bottom: 0;
+}
+
+.unlock-drawer.is-open .unlock-body {
+  padding-top: 14px;
+  margin-top: 0;
+  border-top: 1px solid var(--border);
+}
+
+.lock-form {
+  display: grid;
+  gap: 10px;
+}
+
+.lock-form .notice {
+  margin: 0;
+}
+
+/* The inline password line matches the menu's fields: an underline, not a
+   box, and the passkey as a key icon. */
+.sign-in.is-inline .input {
+  border: none;
+  border-bottom: 1px solid var(--border-strong);
+  border-radius: 0;
+  background: none;
+  padding-inline: 0;
+  box-shadow: none;
+  transition: border-color var(--dur-quick) ease;
+}
+
+.sign-in.is-inline .input:focus {
+  border-bottom-color: var(--accent);
+  box-shadow: 0 1px 0 var(--accent);
+}
+
+.sign-in.is-inline .password-row {
+  align-items: center;
+}
+
+.btn.passkey-icon {
+  width: var(--control-h);
+  flex: none;
+  justify-content: center;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+
+.btn.passkey-icon:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* Unlock sits at the end of the password line: a padlock whose shackle
+   swings open once the password is accepted. */
+.btn.unlock-go {
+  width: var(--control-h);
+  flex: none;
+  justify-content: center;
+  padding: 0;
+}
+
+.unlock-go svg {
+  flex: none;
+}
+
+.unlock-go.is-unlocked,
+.unlock-go.is-unlocked:disabled {
+  opacity: 1;
+}
+
+.unlock-shackle {
+  transform-box: view-box;
+  transform-origin: 8px 10.5px;
+  transition: rotate var(--dur-slow) var(--ease-out), translate var(--dur-slow) var(--ease-out);
+}
+
+.unlock-go.is-unlocked .unlock-shackle {
+  rotate: -28deg;
+  translate: 0 -1px;
+}
+
+.unlock-go.is-busy svg {
+  animation: unlock-try 0.9s ease-in-out infinite;
+}
+
+@keyframes unlock-try {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* A wrong password: the line gives a small no-shake. */
+.lock-form.is-shaking .password-row {
+  animation: unlock-shake 360ms ease;
+}
+
+@keyframes unlock-shake {
+  20%,
+  60% {
+    translate: -5px 0;
+  }
+
+  40%,
+  80% {
+    translate: 5px 0;
+  }
+}
+
+/* One rhythm for the whole menu, measured between what the eye sees (text,
+   lines, borders, icons), not between boxes: 20px between the rows of a
+   group, 32px between groups, 16px sides, which the footer shares so its
+   buttons line up with the fields above. Elements whose box holds empty space
+   around their ink give that space back with a negative margin (--ink-top,
+   --ink-block), so one gap value reads the same everywhere. */
 .popover-body {
   flex: 1;
-  padding: 12px 16px 16px;
+  padding: 16px 16px 14px;
   overflow-y: auto;
 }
 
+.popover-body .section {
+  display: grid;
+  gap: 20px;
+}
+
 .section + .section {
-  margin-top: 18px;
+  margin-top: 32px;
+}
+
+/* An underline field's text sits low in its box; its ink begins there. Topic
+   chips start higher than text does. */
+.popover-body .field:has(.input, .tokens):not(:has(.cover-empty, .cover-card)) {
+  margin-top: calc(-1 * var(--ink-top, 11px));
+}
+
+.popover-body .field:has(.token) {
+  --ink-top: 5px;
 }
 
 .popover-body .input,
@@ -263,29 +470,39 @@ textarea {
 }
 
 .popover-body .field {
-  margin-bottom: 8px;
+  margin-bottom: 0;
 }
 
-.popover-body .section > .field:last-child {
-  margin-bottom: 0;
+.popover-body .field.topics-locked {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.topics-unlock {
+  color: var(--faint);
+}
+
+/* The topics field's text starts on the same line as Title's and Date's. */
+.popover-body .tokens .token-input {
+  padding-inline: 0;
 }
 
 .post-options {
   display: grid;
   gap: 6px;
-  grid-template-columns: 1fr 1fr;
-  margin-top: 10px;
+  grid-template-columns: 1fr auto auto;
+  align-items: stretch;
 }
 
+/* Contents and Moments: round icon switches the height of the pin toggle. */
 .post-option {
   display: flex;
-  height: var(--control-h);
+  aspect-ratio: 1;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 0 10px;
+  padding: 0;
   border: none;
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--sunken);
   color: var(--muted);
   cursor: pointer;
@@ -308,9 +525,9 @@ textarea {
 .post-option:focus-visible,
 
 .popover-foot {
-  display: grid;
-  gap: 6px;
-  padding: 10px 12px 8px;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
   border-top: 1px solid var(--border);
   background: var(--panel);
 }
@@ -327,7 +544,7 @@ textarea {
 
 .foot-actions {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
@@ -363,9 +580,12 @@ textarea {
   white-space: nowrap;
 }
 
+/* The export icons sit in 34px tap targets; only the glyphs count. */
 .export-formats {
+  --ink-block: 8px;
+  margin-block: calc(-1 * var(--ink-block));
   display: grid;
-  gap: 6px;
+  gap: 8px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
@@ -1156,12 +1376,45 @@ textarea {
   }
 }
 
-.popover,
 .dialog,
 .menu,
-.toast,
 .bubble {
   animation: rise-in var(--dur-base) var(--ease-out);
+}
+
+/* The editor menu slides in from the side by its button and back out the same
+   way; on a phone the sheet slides up from the bottom edge. */
+.popover {
+  transform-origin: 100% 100%;
+}
+
+.popover-enter-active,
+.sheet-enter-active {
+  transition:
+    opacity var(--dur-base) ease,
+    translate var(--dur-slow) var(--ease-out),
+    scale var(--dur-slow) var(--ease-out);
+}
+
+.popover-leave-active,
+.sheet-leave-active {
+  transition:
+    opacity var(--dur-base) ease,
+    translate var(--dur-base) var(--ease-in-out),
+    scale var(--dur-base) var(--ease-in-out);
+}
+
+.popover-enter-from,
+.popover-leave-to {
+  opacity: 0;
+  scale: 0.98;
+  translate: 24px 0;
+}
+
+.sheet-enter-from,
+.sheet-leave-to {
+  opacity: 0;
+  translate: 0 32px;
 }
 
 @keyframes toc-fade-up {
@@ -2557,19 +2810,46 @@ textarea {
   white-space: nowrap;
 }
 
+/* Notices live outside the menu, in the bottom-right corner, sliding up and
+   in from there and back out. Beside an open menu, App moves them to its left
+   (or above the phone sheet), so the menu never jumps. */
 .toast {
   position: fixed;
   z-index: 42;
-  bottom: calc(24px + var(--app-bottom, 0px));
-  left: 50%;
-  max-width: min(520px, calc(100vw - 40px));
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + var(--app-bottom, 0px));
+  max-width: min(360px, calc(100vw - 32px));
   padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--panel);
   box-shadow: var(--shadow-pop);
   font-size: var(--text-md);
-  transform: translateX(-50%);
+  line-height: 1.45;
+}
+
+.toast-enter-active {
+  transition:
+    opacity var(--dur-base) ease,
+    translate var(--dur-slow) var(--ease-out);
+}
+
+.toast-leave-active {
+  transition:
+    opacity var(--dur-base) ease,
+    translate var(--dur-base) var(--ease-in-out);
+}
+
+.toast-enter-from,
+.toast-leave-to {
+  opacity: 0;
+  translate: 16px 10px;
+}
+
+/* Along the top edge (over a full phone sheet), it drops down instead. */
+.toast.is-top.toast-enter-from,
+.toast.is-top.toast-leave-to {
+  translate: 0 -12px;
 }
 
 .toast.error {
@@ -2681,8 +2961,9 @@ textarea {
     width: auto;
   }
 
-  .popover.is-sheet .popover-body {
-    padding: 12px 14px 14px;
+  .popover.is-sheet .popover-body,
+  .popover.is-sheet .popover-foot {
+    padding-inline: 14px;
   }
 }
 

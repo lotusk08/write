@@ -8,7 +8,6 @@ import { choiceOf, PIN_CHOICES, pinOf } from "../../lib/home.ts";
 import { convertedSrc, displaySrc } from "../../lib/site.ts";
 import { rememberValue, tidyEdited } from "../../lib/text.ts";
 import Icon from "../Icon.vue";
-import SignIn from "../SignIn.vue";
 import Toggle from "../Toggle.vue";
 import TokenInput from "../TokenInput.vue";
 import type { ToggleOption } from "../types.ts";
@@ -29,14 +28,12 @@ const coverUrl = ref<string | null>(null);
 const coverInput = ref<HTMLInputElement | null>(null);
 const topics = ref<Topics | null>(null);
 
-const { password, rejected, asking, signIn, signedIn, forget } = useSignIn();
-const signInProblem = ref("");
+const { asking, forget, requestUnlock } = useSignIn();
 
 watch(
   asking,
   (now) => {
     if (!now) {
-      signInProblem.value = "";
       fetchTopics().then(
         (found) => {
           topics.value = found;
@@ -51,18 +48,6 @@ watch(
   },
   { immediate: true },
 );
-
-const submitSignIn = async () => {
-  signInProblem.value = "";
-  try {
-    await signIn();
-  } catch (cause) {
-    if (cause instanceof PasswordRejected) {
-      forget();
-    }
-    signInProblem.value = cause instanceof Error ? cause.message : String(cause);
-  }
-};
 
 watch(
   () => props.meta.cover?.path,
@@ -213,25 +198,27 @@ const onAltBlur = (event: FocusEvent) => {
   </Section>
 
   <Section>
-    <div class="field">
+    <div :class="['field', { 'topics-locked': asking }]">
       <TokenInput
         id="meta-tags"
         :values="meta.tags"
-        placeholder="Topics"
+        :placeholder="asking ? 'Topics (unlock first for the blog\'s)' : 'Topics'"
         :suggestions="topics?.tags"
         :max="MAX_TOPICS"
         @change="(tags) => emit('change', { tags })"
       />
+      <!-- The blog's topics need the tab unlocked; this opens the unlock section. -->
+      <button
+        v-if="asking"
+        type="button"
+        class="btn icon ghost topics-unlock"
+        title="Unlock first to suggest the blog's topics"
+        aria-label="Unlock first to suggest the blog's topics"
+        @click="requestUnlock({ reason: 'suggest topics' })"
+      >
+        <Icon name="lock" :size="14" />
+      </button>
     </div>
-    <SignIn
-      v-if="asking && rejected > 0"
-      id="topics-password"
-      v-model="password"
-      @submit="submitSignIn"
-      @session="signedIn"
-      @error="(message) => (signInProblem = message)"
-    />
-    <p v-if="asking && signInProblem" class="notice warn">{{ signInProblem }}</p>
     <Toggle
       label="Language"
       :options="LANGUAGES"
@@ -241,32 +228,33 @@ const onAltBlur = (event: FocusEvent) => {
   </Section>
 
   <Section>
-    <Toggle
-      label="Pin to home"
-      :options="PIN_CHOICES"
-      :value="choiceOf(meta.pin)"
-      @change="(choice) => emit('change', { pin: pinOf(choice) })"
-    />
+    <!-- Pin, then the two post switches as icons on the same row. -->
     <div class="post-options" role="group" aria-label="Post options">
+      <Toggle
+        label="Pin to home"
+        :options="PIN_CHOICES"
+        :value="choiceOf(meta.pin)"
+        @change="(choice) => emit('change', { pin: pinOf(choice) })"
+      />
       <button
         type="button"
         :class="['post-option', { 'is-on': meta.toc }]"
         :aria-pressed="meta.toc"
+        aria-label="Contents"
         title="Table of contents — the blog lists the post's headings beside it"
         @click="emit('change', { toc: !meta.toc })"
       >
         <Icon name="bulletList" :size="16" />
-        <span>Contents</span>
       </button>
       <button
         type="button"
         :class="['post-option', { 'is-on': meta.moments !== false }]"
         :aria-pressed="meta.moments !== false"
+        aria-label="Moments"
         title="Moments — off keeps the post's photos off the blog's Moments wall (moments: false)"
         @click="emit('change', { moments: meta.moments === false ? undefined : false })"
       >
         <Icon name="gallery" :size="16" />
-        <span>Moments</span>
       </button>
     </div>
   </Section>

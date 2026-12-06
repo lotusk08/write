@@ -4,10 +4,11 @@ import Icon from "./Icon.vue";
 import SignIn from "./SignIn.vue";
 import { useSignIn } from "./useSignIn.ts";
 import { resume, type VideoJob, useVideoUploads } from "./useVideoUploads.ts";
+import { useToast } from "./useToast.ts";
 
 const { jobs, dismiss } = useVideoUploads();
 const { password, signedIn } = useSignIn();
-const problem = ref("");
+const { showToast } = useToast();
 const copied = ref(0);
 
 const STAGES: Record<VideoJob["stage"], string> = {
@@ -29,7 +30,7 @@ const copy = async (job: VideoJob) => {
     await navigator.clipboard.writeText(job.tag);
     copied.value = job.id;
   } catch {
-    problem.value = "The clipboard would not take it; select the tag and copy it.";
+    showToast("The clipboard would not take it; select the tag and copy it.", "error");
   }
 };
 
@@ -68,8 +69,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", guard));
       v-model="password"
       @submit="resume"
       @session="(token) => (signedIn(token), resume())"
-      @error="(message) => (problem = message)"
+      @error="(message) => showToast(message, 'error')"
     />
-    <p v-if="problem" class="notice warn">{{ problem }}</p>
   </section>
 </template>

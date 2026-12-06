@@ -30,6 +30,7 @@
     "src/lib/**/*.ts",
     "src/components/*.ts",
     "src/components/SiteVideos.vue",
+    "src/components/UnlockDrawer.vue",
     "src/components/SignIn.vue",
     "src/components/Icon.vue",
     "shared"

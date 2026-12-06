@@ -98,11 +98,11 @@ browser.
   follows the blog's `scripts/markdown/content.ts`) — so a post opens as the
   blog renders it. The reader loads apart from the app, once it is idle, so
   the editor itself starts without it.
-- **Editing published posts.** *Open from the site* in the menu, or a link to
+- **Editing published posts.** *Open content to edit* in the menu, or a link to
   `?edit=src/posts/…`, opens a post here. Its images are not re-encoded or re-uploaded,
   and re-publishing commits back to the file it came from, refusing if the post
   changed on the site since it was opened.
-- **The blog's posts and drafts.** *Open from the site*, under the menu's
+- **The blog's posts and drafts.** *Open content to edit*, under the menu's
   buttons, lists the posts in the blog's `src/posts` and the drafts in its
   `src/drafts`; open one, keep a draft a draft, or publish it as a post, which
   moves it out of `src/drafts` in the same commit. Above the posts stand the

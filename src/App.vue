@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import type { AppConfig, PostMeta, PublishResult } from "../shared/types.ts";
 import { videoKeysIn } from "../shared/media.ts";
 import { fileDate } from "../shared/paths.ts";
@@ -7,6 +7,7 @@ import DraftRail from "./components/DraftRail.vue";
 import EditorPopover from "./components/EditorPopover.vue";
 import Icon from "./components/Icon.vue";
 import ViewToggles from "./components/ViewToggles.vue";
+import { useToast } from "./components/useToast.ts";
 import PostEditor from "./components/PostEditor.vue";
 import TocAside from "./components/TocAside.vue";
 import TocBar from "./components/TocBar.vue";
@@ -56,8 +57,6 @@ import { usePinnedViewport } from "./lib/viewport.ts";
 const PublishDialog = defineAsyncComponent(() => import("./components/PublishDialog.vue"));
 
 type SaveState = "idle" | "saving" | "saved";
-type Toast = { message: string; kind: "info" | "error"; href?: string } | null;
-
 const LABELS: Record<ExportFormat, string> = {
   markdown: "Markdown",
   docx: "Word",
@@ -68,7 +67,6 @@ const LABELS: Record<ExportFormat, string> = {
 
 const SAVE_DEBOUNCE_MS = 600;
 const PARSE_DEBOUNCE_MS = 300;
-const TOAST_MS = 7000;
 const DONE_MS = 1800;
 
 let booting: Promise<{ drafts: Draft[]; settings: Settings; config: AppConfig | null }> | null = null;
@@ -106,7 +104,7 @@ const currentId = ref<string | null>(null);
 const saveState = ref<SaveState>("idle");
 const publishOpen = ref(false);
 const menuOpen = ref(false);
-const toast = ref<Toast>(null);
+const { toast, showToast } = useToast();
 const justDone = ref<DoneAction | null>(null);
 const exporting = ref(false);
 const ready = ref(false);
@@ -115,7 +113,80 @@ const session = shallowRef<ShareSession | null>(null);
 let shareRoom: typeof import("./lib/share.ts") | null = null;
 const loadShare = async () => (shareRoom ??= await import("./lib/share.ts"));
 const shareTarget = ref<boolean | null>(null);
+// Where every notice sits: the bottom-right corner, above the editor bar when
+// it is showing; beside the open menu on a wide screen; above the phone sheet,
+// or along the top when the sheet fills the screen.
+const toastSpot = ref<Record<string, string>>({});
+const placeToast = () => {
+  // Whatever floating panel is open: the editor menu, or a smaller menu such
+  // as the video link box or the post list.
+  // A panel sliding out is on its way away: the notice goes where it will be.
+  const panels = [...document.querySelectorAll<HTMLElement>(".popover, .menu")].filter(
+    (panel) => ![...panel.classList].some((name) => name.endsWith("-leave-active")),
+  );
+  // The one on top: a menu inside another wins, then the higher z-index, then
+  // whichever comes later in the page.
+  const above = (a: HTMLElement, b: HTMLElement) => {
+    if (b.contains(a) || a.contains(b)) {
+      return b.contains(a);
+    }
+    const z = (panel: HTMLElement) => Number.parseInt(getComputedStyle(panel).zIndex, 10) || 0;
+    return z(a) !== z(b) ? z(a) > z(b) : Boolean(b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING);
+  };
+  const menu = panels.reduce<HTMLElement | undefined>((top, panel) => (!top || above(panel, top) ? panel : top), undefined);
+  // With the editor bar on screen, a notice stays above it, never on its tools.
+  const bar = document.querySelector<HTMLElement>(".card-dock")?.getBoundingClientRect();
+  const floor = bar && bar.height && bar.top < window.innerHeight ? window.innerHeight - bar.top + 8 : 0;
+  if (!menu) {
+    toastSpot.value = floor ? { bottom: `${floor}px` } : {};
+    return;
+  }
+  // Where the panel settles, not where its slide-in has got to: offsets ignore
+  // the transition's translate.
+  const [left, top] = [menu.offsetLeft, menu.offsetTop];
+  const [right, bottom] = [left + menu.offsetWidth, top + menu.offsetHeight];
+  if (menu.classList.contains("is-sheet")) {
+    // The phone sheet: above it if there is room, else along the top edge.
+    const across = { left: `${left}px`, right: `${window.innerWidth - right}px`, maxWidth: "none" };
+    toastSpot.value = top >= 72
+      ? { ...across, bottom: `${window.innerHeight - top + 8}px` }
+      : { ...across, top: `max(10px, env(safe-area-inset-top))`, bottom: "auto" };
+    return;
+  }
+  // Beside the panel when there is room on its left, else just above it.
+  toastSpot.value = left >= 260
+    ? { right: `${window.innerWidth - left + 12}px`, bottom: `${Math.max(floor, window.innerHeight - bottom)}px` }
+    : { right: `${window.innerWidth - right}px`, bottom: `${window.innerHeight - top + 8}px` };
+};
+let placing = 0;
+const replaceToast = () => {
+  window.cancelAnimationFrame(placing);
+  placing = window.requestAnimationFrame(placeToast);
+};
+watch([toast, menuOpen], () => void nextTick(replaceToast));
+// Any menu can open or close while a notice is up (the video box, the post
+// list, the editor menu finishing its slide out), so watch the page for panels
+// coming and going, only while there is a notice to move.
+const panelWatch = new MutationObserver((changes) => {
+  const isPanel = (node: Node) => node instanceof HTMLElement && node.matches(".popover, .menu");
+  if (changes.some((change) => [...change.addedNodes, ...change.removedNodes].some(isPanel))) {
+    replaceToast();
+  }
+});
+watch(toast, (now) => {
+  panelWatch.disconnect();
+  if (now) {
+    panelWatch.observe(document.body, { childList: true, subtree: true });
+  }
+});
+
 const shareError = ref<string | null>(null);
+// Share errors show as a notice outside the menu, so the menu does not jump.
+// Shown where each is set, so the same error twice still shows twice.
+const shareFailed = (error: string) => {
+  shareError.value = error;
+  showToast(error, "error");
+};
 const shareName = ref(participantName());
 const peers = shallowRef<SharePeer[]>([]);
 const contentVersion = ref(0);
@@ -133,7 +204,6 @@ let writing: Partial<Draft> = {};
 let writingId: string | null = null;
 let saveTimer: number | undefined;
 let parseTimer: number | undefined;
-let toastTimer: number | undefined;
 let doneTimer: number | undefined;
 
 const current = computed(() => drafts.value.find((draft) => draft.id === currentId.value) ?? null);
@@ -163,10 +233,6 @@ async function storeDraft(next: Draft) {
 
 function findDraft(id: string | null): Draft | undefined {
   return drafts.value.find((draft) => draft.id === id);
-}
-
-function showToast(message: string, kind: "info" | "error" = "info", href?: string) {
-  toast.value = { message, kind, href };
 }
 
 function finished(action: DoneAction, message: string) {
@@ -368,15 +434,6 @@ watch(
   },
   { immediate: true },
 );
-
-watch(toast, (value) => {
-  window.clearTimeout(toastTimer);
-  if (value) {
-    toastTimer = window.setTimeout(() => {
-      toast.value = null;
-    }, TOAST_MS);
-  }
-});
 
 async function newDraft() {
   await settle();
@@ -691,7 +748,7 @@ async function exportAs(formats: ExportFormat[]) {
 async function enableShare() {
   shareError.value = null;
   if (asking.value) {
-    shareError.value = "Sign in to share this draft.";
+    shareFailed("Sign in to share this draft.");
     return;
   }
   shareTarget.value = true;
@@ -712,7 +769,7 @@ async function enableShare() {
     if (cause instanceof PasswordRejected) {
       forget();
     }
-    shareError.value = errorText(cause);
+    shareFailed(errorText(cause));
   } finally {
     shareTarget.value = null;
   }
@@ -731,7 +788,7 @@ async function disableShare() {
     queueSave({ shareToken: undefined, shareOwner: undefined, shareSeed: undefined }, draft.id);
     await flush();
   } catch (cause) {
-    shareError.value = errorText(cause);
+    shareFailed(errorText(cause));
   } finally {
     shareTarget.value = null;
   }
@@ -999,6 +1056,7 @@ onMounted(() => {
   document.addEventListener("visibilitychange", onLeave);
   window.addEventListener("pagehide", onLeave);
   window.addEventListener(NOTICE, onNotice);
+  window.addEventListener("resize", placeToast);
   scheme.addEventListener("change", onScheme);
   void boot().then(({ drafts: stored, settings: active, config: remote }) => {
     if (remote) {
@@ -1020,6 +1078,9 @@ onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", onLeave);
   window.removeEventListener("pagehide", onLeave);
   window.removeEventListener(NOTICE, onNotice);
+  window.removeEventListener("resize", placeToast);
+  window.cancelAnimationFrame(placing);
+  panelWatch.disconnect();
   scheme.removeEventListener("change", onScheme);
 });
 
@@ -1041,13 +1102,14 @@ onBeforeUnmount(() => {
 
     <div ref="mainRegion" class="main">
       <button
-        v-if="settings.focusMode && !menuOpen"
+        v-if="settings.focusMode"
         ref="focusButton"
         type="button"
-        :class="['menu-btn', { 'is-idle': dockIdle }]"
+        :class="['menu-btn', { 'is-idle': dockIdle && !menuOpen, 'is-covered': menuOpen }]"
+        :aria-expanded="menuOpen"
         title="Menu — ⌘\"
-        aria-label="Open menu"
-        @click="menuOpen = true"
+        :aria-label="menuOpen ? 'Close menu' : 'Open menu'"
+        @click="menuOpen = !menuOpen"
       >
         <Icon name="command" />
       </button>
@@ -1184,9 +1246,14 @@ onBeforeUnmount(() => {
 
     <VideoUploads />
 
-    <div v-if="toast" :class="['toast', { error: toast.kind === 'error' }]" role="status">
-      {{ toast.message }}
-      <a v-if="toast.href" :href="toast.href" target="_blank" rel="noreferrer">View →</a>
-    </div>
+    <!-- At the top level, like the menu, so it can sit above the phone sheet. -->
+    <Teleport to="body">
+    <Transition name="toast">
+      <div v-if="toast" :class="['toast', { error: toast.kind === 'error', 'is-top': 'top' in toastSpot }]" :style="toastSpot" role="status">
+        {{ toast.message }}
+        <a v-if="toast.href" :href="toast.href" target="_blank" rel="noreferrer">View →</a>
+      </div>
+    </Transition>
+    </Teleport>
   </div>
 </template>

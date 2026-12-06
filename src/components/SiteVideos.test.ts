@@ -37,7 +37,7 @@ let unmount = () => {};
 async function openVideos() {
   const { default: SiteVideos } = await import("./SiteVideos.vue");
   const { useSignIn } = await import("./useSignIn.ts");
-  useSignIn().password.value = "pw";
+  useSignIn().signedIn("session");
   const host = document.createElement("div");
   document.body.append(host);
   const app = createApp(SiteVideos);
@@ -101,4 +101,28 @@ it("stops making the poster when the list goes away", async () => {
   await settle();
   unmount();
   expect(making[0].signal.aborted).toBe(true);
+});
+
+it("while locked, asks to unlock first, then opens the list", async () => {
+  const { default: SiteVideos } = await import("./SiteVideos.vue");
+  const { useSignIn } = await import("./useSignIn.ts");
+  const sign = useSignIn();
+  sign.lock();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const app = createApp(SiteVideos);
+  app.mount(host);
+  unmount = () => app.unmount();
+  const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="Videos"]')!;
+  expect(toggle.classList.contains("is-locked")).toBe(true);
+  toggle.click();
+  await settle();
+  expect(sign.unlockRequest.value?.reason).toBe("see the uploaded videos");
+  expect(document.body.querySelector(".video-list")).toBeNull();
+  sign.signedIn("session");
+  sign.unlockRequest.value?.then?.();
+  sign.closeUnlock();
+  await settle();
+  expect(document.body.querySelector(".video-list")).not.toBeNull();
+  expect(toggle.classList.contains("is-locked")).toBe(false);
 });

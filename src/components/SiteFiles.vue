@@ -50,7 +50,7 @@ const saving = ref(false);
 const saved = ref<string | null>(null);
 const saveButton = ref<HTMLButtonElement | null>(null);
 const status = ref<HTMLElement | null>(null);
-const { password, asking, signIn, signedIn, forget } = useSignIn();
+const { password, asking, signIn, signedIn, forget, requestUnlock } = useSignIn();
 
 useFloatingMenu(open, anchor, list);
 
@@ -102,6 +102,10 @@ const load = async () => {
 };
 
 const toggle = () => {
+  if (!open.value && asking.value) {
+    requestUnlock({ reason: "open content to edit", then: toggle });
+    return;
+  }
   open.value = !open.value;
   if (open.value) {
     void load();
@@ -160,13 +164,14 @@ const save = async () => {
   <button
     ref="anchor"
     type="button"
-    class="btn ghost site-open"
+    :class="['btn ghost site-open', { 'is-locked': asking }]"
+    :title="asking ? 'Unlock first to open content to edit' : undefined"
     aria-haspopup="dialog"
     :aria-expanded="open"
     @click="toggle"
   >
-    <Icon name="folder" :size="14" />
-    Open from the site
+    <Icon :name="asking ? 'lock' : 'folder'" :size="14" />
+    Open content to edit
   </button>
   <Teleport to="body">
     <div v-if="open" ref="list" class="menu file-list site-list" role="dialog" aria-label="Posts and drafts on the site" tabindex="-1">

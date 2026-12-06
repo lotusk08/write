@@ -5,6 +5,8 @@ import type { PinWritten } from "../lib/home.ts";
 import type { Settings } from "../lib/settings.ts";
 import { PHONE_QUERY, useMediaQuery } from "../lib/viewport.ts";
 import Icon from "./Icon.vue";
+import UnlockDrawer from "./UnlockDrawer.vue";
+import { useSignIn } from "./useSignIn.ts";
 import type { IconName } from "./icons.ts";
 import ExportPanel from "./panels/ExportPanel.vue";
 import PostPanel from "./panels/PostPanel.vue";
@@ -50,8 +52,16 @@ const emit = defineEmits<{
 
 const panel = ref<HTMLDivElement | null>(null);
 const frame = ref<DOMRect | null>(null);
+const from = ref<DOMRect | null>(null);
+const dock = ref<DOMRect | null>(null);
+const GAP = 8;
 const chosen = ref<ExportFormat[]>([]);
 const sheet = useMediaQuery(PHONE_QUERY);
+// Features that need the blog look locked until this tab is unlocked; a click
+// opens the unlock section and carries on afterwards. Copying the link of a
+// draft already shared needs nothing.
+const { asking, requestUnlock } = useSignIn();
+const shareLocked = computed(() => asking.value && !props.share.sharing);
 
 const DONE_TEXT: Record<DoneAction, string> = {
   share: "Share link copied",
@@ -63,24 +73,37 @@ const DONE_TEXT: Record<DoneAction, string> = {
 const icon = (action: DoneAction, name: IconName): IconName => (props.done === action ? "check" : name);
 const label = (action: DoneAction, text: string, result: string) => (props.done === action ? result : text);
 
+// Desktop, focus mode: the menu grows out of its button's corner, right and
+// bottom edges on the button's, keeping its even gaps to the window. Desktop,
+// with the editor bar: it stands just above the bar, right edges aligned, so
+// the bar's tools stay in sight. Phone: a sheet along the bottom.
 const position = computed(() => {
   const box = frame.value;
   if (!box) {
     return {};
   }
   const inset = sheet.value ? 10 : 16;
-  return sheet.value
-    ? {
-        left: `${box.left + inset}px`,
-        right: `${window.innerWidth - box.right + inset}px`,
-        bottom: `${window.innerHeight - box.bottom + inset}px`,
-        maxHeight: `${Math.max(200, box.height - inset * 2)}px`,
-      }
-    : {
-        top: `${box.top + inset}px`,
-        right: `${window.innerWidth - box.right + inset}px`,
-        maxHeight: `${Math.max(240, box.height - inset * 2)}px`,
-      };
+  if (sheet.value) {
+    return {
+      left: `${box.left + inset}px`,
+      right: `${window.innerWidth - box.right + inset}px`,
+      bottom: `${window.innerHeight - box.bottom + inset}px`,
+      maxHeight: `${Math.max(200, box.height - inset * 2)}px`,
+    };
+  }
+  const button = from.value;
+  const right = button ? window.innerWidth - button.right : window.innerWidth - box.right + inset;
+  const bar = dock.value;
+  const bottom = bar
+    ? window.innerHeight - bar.top + GAP
+    : button
+      ? window.innerHeight - button.bottom
+      : window.innerHeight - box.bottom + inset;
+  return {
+    right: `${Math.max(inset, right)}px`,
+    bottom: `${bottom}px`,
+    maxHeight: `${Math.max(240, window.innerHeight - bottom - box.top - inset)}px`,
+  };
 });
 
 const dismiss = () => {
@@ -93,6 +116,8 @@ const dismiss = () => {
 
 const measure = () => {
   frame.value = props.region?.getBoundingClientRect() ?? null;
+  from.value = props.anchor?.getBoundingClientRect() ?? null;
+  dock.value = props.anchor?.closest(".card-dock")?.getBoundingClientRect() ?? null;
 };
 const onKey = (event: KeyboardEvent) => {
   if (event.key === "Escape" && props.escapeCloses) {
@@ -123,7 +148,10 @@ watch(
   ([open, region]) => {
     stop();
     if (!open || !region) {
-      frame.value = null;
+      // Closing keeps the last place, so the menu slides out from where it was.
+      if (!region) {
+        frame.value = null;
+      }
       return;
     }
     measure();
@@ -142,6 +170,7 @@ onBeforeUnmount(stop);
 
 <template>
   <Teleport to="body">
+    <Transition :name="sheet ? 'sheet' : 'popover'">
     <div
       v-if="open && frame"
       ref="panel"
@@ -161,32 +190,36 @@ onBeforeUnmount(stop);
         <Section>
           <ExportPanel :chosen="chosen" :exporting="exporting" @change="(next) => (chosen = next)" />
         </Section>
-        <Section v-if="share.sharing || share.error" id="menu-share">
+        <Section v-if="share.sharing" id="menu-share">
           <SharePanel
             :state="share"
             :copied="done === 'link'"
             @name="(name) => emit('shareName', name)"
             @copy="emit('shareCopy')"
             @disable="emit('shareDisable')"
-            @signed-in="emit('share')"
           />
         </Section>
       </div>
 
       <footer class="popover-foot">
         <div class="foot-actions">
-          <button type="button" class="btn primary" title="Review, then publish to the blog" @click="emit('publish')">
-            <Icon name="upload" />
+          <button
+            type="button"
+            :class="['btn primary', { 'is-locked': asking }]"
+            :title="asking ? 'Unlock first to publish' : 'Review, then publish to the blog'"
+            @click="asking ? requestUnlock({ reason: 'publish', then: () => emit('publish') }) : emit('publish')"
+          >
+            <Icon :name="asking ? 'lock' : 'upload'" />
             Publish
           </button>
           <button
             type="button"
-            :class="['btn', { 'is-active': share.sharing, 'is-done': done === 'share' }]"
+            :class="['btn', { 'is-active': share.sharing, 'is-done': done === 'share', 'is-locked': shareLocked }]"
             :disabled="share.busy"
-            :title="share.sharing ? 'Copy the share link' : 'Share this draft to edit it together, and copy the link'"
-            @click="emit('share')"
+            :title="shareLocked ? 'Unlock first to share this draft' : share.sharing ? 'Copy the share link' : 'Share this draft to edit it together, and copy the link'"
+            @click="shareLocked ? requestUnlock({ reason: 'share this draft', then: () => emit('share') }) : emit('share')"
           >
-            <Icon :name="icon('share', 'people')" />
+            <Icon :name="shareLocked ? 'lock' : icon('share', 'people')" />
             {{ share.busy ? "Sharing…" : label("share", "Share", "Copied") }}
           </button>
           <button
@@ -222,8 +255,10 @@ onBeforeUnmount(stop);
             <ViewToggles :settings="settings" :dark="dark" @settings="(patch) => emit('settings', patch)" />
           </template>
         </div>
+        <UnlockDrawer />
         <span class="sr-only" role="status">{{ done ? DONE_TEXT[done] : "" }}</span>
       </footer>
     </div>
+    </Transition>
   </Teleport>
 </template>

@@ -13,6 +13,7 @@ import Icon from "./Icon.vue";
 import SignIn from "./SignIn.vue";
 import { useFloatingMenu } from "./useFloatingMenu.ts";
 import { useSignIn } from "./useSignIn.ts";
+import { useToast } from "./useToast.ts";
 
 const FRESH_MS = 24 * 60 * 60 * 1000;
 const BATCH = 50;
@@ -23,7 +24,7 @@ const list = ref<HTMLElement | null>(null);
 const videos = ref<MediaVideo[] | null>(null);
 const local = ref<Map<string, string[]> | null>(new Map());
 const problem = ref("");
-const notice = ref("");
+const { showToast } = useToast();
 const busy = ref(false);
 const copied = ref("");
 const making = ref("");
@@ -31,7 +32,7 @@ const reading = ref(0);
 const made = ref("");
 let stopMaking: AbortController | null = null;
 const posterProblems = ref<Record<string, string>>({});
-const { password, asking, signIn, signedIn, forget } = useSignIn();
+const { password, asking, signIn, signedIn, forget, requestUnlock } = useSignIn();
 
 useFloatingMenu(open, anchor, list);
 
@@ -73,8 +74,11 @@ const load = async () => {
 };
 
 const toggle = () => {
+  if (!open.value && asking.value) {
+    requestUnlock({ reason: "see the uploaded videos", then: toggle });
+    return;
+  }
   open.value = !open.value;
-  notice.value = "";
   if (open.value) {
     void load();
   }
@@ -95,16 +99,19 @@ const remove = async (chosen: MediaVideo[]) => {
       deleted.push(...done.deleted);
       kept.push(...done.kept);
     }
-    notice.value = [
+    const said = [
       deleted.length ? `Deleted ${deleted.length === 1 ? nameOf(deleted[0]) : `${deleted.length} videos`}.` : "",
       kept.length ? `Kept ${kept.length}: a file on the site uses ${kept.length === 1 ? "it" : "them"}.` : "",
     ].filter(Boolean).join(" ");
+    if (said) {
+      showToast(said);
+    }
     await load();
   } catch (cause) {
     if (cause instanceof PasswordRejected) {
       forget();
     }
-    problem.value = cause instanceof Error ? cause.message : "Could not delete the videos.";
+    showToast(cause instanceof Error ? cause.message : "Could not delete the videos.", "error");
   } finally {
     busy.value = false;
   }
@@ -164,7 +171,7 @@ const copy = async (video: MediaVideo) => {
     await navigator.clipboard.writeText(tag);
     copied.value = video.key;
   } catch {
-    problem.value = "The clipboard would not take the tag.";
+    showToast("The clipboard would not take the tag.", "error");
   }
 };
 </script>
@@ -173,8 +180,8 @@ const copy = async (video: MediaVideo) => {
   <button
     ref="anchor"
     type="button"
-    class="btn icon ghost"
-    title="Videos in the media bucket"
+    :class="['btn icon ghost', { 'is-locked': asking }]"
+    :title="asking ? 'Unlock first to see the uploaded videos' : 'Videos in the media bucket'"
     aria-label="Videos"
     aria-haspopup="dialog"
     :aria-expanded="open"
@@ -207,7 +214,6 @@ const copy = async (video: MediaVideo) => {
         </div>
       </template>
       <p v-if="videos && !local" class="notice warn">This device's drafts could not be read, so no video is offered for deletion.</p>
-      <p v-if="notice" class="notice" role="status">{{ notice }}</p>
       <p class="sr-only" aria-live="polite">{{ spoken }}</p>
       <div v-for="video in videos ?? []" :key="video.key" :class="['video-row', { 'is-unused': unused(video) }]">
         <img v-if="video.poster" class="video-row-still" :src="video.poster" alt="" loading="lazy" />

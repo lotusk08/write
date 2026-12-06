@@ -4,6 +4,7 @@ import { embedFromUrl } from "../editor/blog.ts";
 import { insertEmbed, selectionIn } from "../editor/commands.ts";
 import Icon from "./Icon.vue";
 import { useFloatingMenu } from "./useFloatingMenu.ts";
+import { useToast } from "./useToast.ts";
 
 const props = defineProps<{ run: (command: (root: HTMLElement) => unknown) => void }>();
 const emit = defineEmits<{ videos: [files: File[]] }>();
@@ -14,7 +15,7 @@ const menu = ref<HTMLDivElement | null>(null);
 const field = ref<HTMLInputElement | null>(null);
 const files = ref<HTMLInputElement | null>(null);
 const link = ref("");
-const problem = ref("");
+const { showToast } = useToast();
 let caret: Range | null = null;
 
 useFloatingMenu(open, button, menu);
@@ -23,7 +24,6 @@ const toggle = () => {
   if (!open.value) {
     props.run((root) => (caret = selectionIn(root)?.cloneRange() ?? null));
     link.value = "";
-    problem.value = "";
   }
   open.value = !open.value;
   if (open.value) {
@@ -42,7 +42,7 @@ const back = () => {
 const add = () => {
   const found = embedFromUrl(link.value);
   if (!found) {
-    problem.value = "The blog cannot embed this link. It embeds YouTube, X posts, video and audio files, and Dropbox share links.";
+    showToast("The blog cannot embed this link. It embeds YouTube, X posts, video and audio files, and Dropbox share links.", "error");
     return;
   }
   back();
@@ -101,7 +101,6 @@ const pick = (event: Event) => {
         />
         <button type="submit" class="btn tiny primary" :disabled="!link.trim()">Add</button>
       </form>
-      <p v-if="problem" class="video-menu-problem" role="alert">{{ problem }}</p>
       <button type="button" class="btn tiny video-menu-upload" @click="files?.click()">
         <Icon name="videoUpload" :size="14" />
         Upload a video file
