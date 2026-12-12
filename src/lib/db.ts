@@ -35,37 +35,53 @@ const DB_VERSION = 1;
 const DRAFTS = "drafts";
 const IMAGES = "images";
 
-let dbPromise: Promise<IDBDatabase> | null = null;
+// Null when the browser keeps nothing for this site: a work profile that
+// blocks site data, or a private window that refuses storage.
+let dbPromise: Promise<IDBDatabase | null> | null = null;
 
-function openDb(): Promise<IDBDatabase> {
-  if (!dbPromise) {
-    dbPromise = new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(DRAFTS)) {
-          db.createObjectStore(DRAFTS, { keyPath: "id" });
-        }
-        if (!db.objectStoreNames.contains(IMAGES)) {
-          db.createObjectStore(IMAGES, { keyPath: "id" });
-        }
-      };
-      request.onsuccess = () => {
-        resolve(request.result);
-        globalThis.setTimeout(() => void sweepImages().catch(() => undefined), SWEEP_DELAY_MS);
-      };
-      request.onerror = () => reject(request.error);
-    });
-  }
+function openDb(): Promise<IDBDatabase | null> {
+  dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(DRAFTS)) {
+        db.createObjectStore(DRAFTS, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(IMAGES)) {
+        db.createObjectStore(IMAGES, { keyPath: "id" });
+      }
+    };
+    request.onsuccess = () => {
+      resolve(request.result);
+      globalThis.setTimeout(() => void sweepImages().catch(() => undefined), SWEEP_DELAY_MS);
+    };
+    request.onerror = () => reject(request.error);
+  }).catch((cause: unknown) => {
+    console.warn("This browser will not store drafts here; they last until the tab closes.", cause);
+    return null;
+  });
   return dbPromise;
+}
+
+// Where the browser keeps nothing, drafts and photos live here until the tab
+// closes. Copies go in and out, as they would with the database.
+const memory: Record<string, Map<string, unknown>> = { [DRAFTS]: new Map(), [IMAGES]: new Map() };
+
+/** False when the browser refused to store anything: drafts last only while the tab is open. */
+export async function storesDrafts(): Promise<boolean> {
+  return (await openDb()) !== null;
 }
 
 async function tx<T>(
   store: string,
   mode: IDBTransactionMode,
   run: (store: IDBObjectStore) => IDBRequest<T>,
+  inMemory: (kept: Map<string, unknown>) => T,
 ): Promise<T> {
   const db = await openDb();
+  if (!db) {
+    return inMemory(memory[store]);
+  }
   return new Promise<T>((resolve, reject) => {
     const transaction = db.transaction(store, mode);
     const request = run(transaction.objectStore(store));
@@ -76,13 +92,18 @@ async function tx<T>(
   });
 }
 
+const allIn = <T>(kept: Map<string, unknown>) => structuredClone([...kept.values()]) as T[];
+const oneIn = <T>(kept: Map<string, unknown>, id: string) => structuredClone(kept.get(id)) as T | undefined;
+const keep = (kept: Map<string, unknown>, value: { id: string }) => (kept.set(value.id, structuredClone(value)), value.id);
+
 export const draftStore = {
-  all: () => tx<Draft[]>(DRAFTS, "readonly", (s) => s.getAll() as IDBRequest<Draft[]>),
-  get: (id: string) => tx<Draft | undefined>(DRAFTS, "readonly", (s) => s.get(id) as IDBRequest<Draft | undefined>),
-  put: (draft: Draft) => tx(DRAFTS, "readwrite", (s) => s.put(draft) as IDBRequest<IDBValidKey>),
+  all: () => tx<Draft[]>(DRAFTS, "readonly", (s) => s.getAll() as IDBRequest<Draft[]>, allIn),
+  get: (id: string) =>
+    tx<Draft | undefined>(DRAFTS, "readonly", (s) => s.get(id) as IDBRequest<Draft | undefined>, (kept) => oneIn(kept, id)),
+  put: (draft: Draft) => tx<IDBValidKey>(DRAFTS, "readwrite", (s) => s.put(draft), (kept) => keep(kept, draft)),
   remove: async (id: string) => {
     const gone = await draftStore.get(id);
-    await tx(DRAFTS, "readwrite", (s) => s.delete(id) as IDBRequest<undefined>);
+    await tx(DRAFTS, "readwrite", (s) => s.delete(id) as IDBRequest<undefined>, (kept) => void kept.delete(id));
     if (gone) {
       const kept = localIdsIn(await draftStore.all());
       await forgetImages([...localIdsIn([gone])].filter((image) => !kept.has(image)));
@@ -94,10 +115,11 @@ const unstored = new Map<string, StoredImage>();
 
 export const imageStore = {
   get: async (id: string) =>
-    unstored.get(id) ?? tx<StoredImage | undefined>(IMAGES, "readonly", (s) => s.get(id) as IDBRequest<StoredImage | undefined>),
-  put: (image: StoredImage) => tx(IMAGES, "readwrite", (s) => s.put(image) as IDBRequest<IDBValidKey>),
-  remove: (id: string) => tx(IMAGES, "readwrite", (s) => s.delete(id) as IDBRequest<undefined>),
-  all: () => tx<StoredImage[]>(IMAGES, "readonly", (s) => s.getAll() as IDBRequest<StoredImage[]>),
+    unstored.get(id) ??
+    tx<StoredImage | undefined>(IMAGES, "readonly", (s) => s.get(id) as IDBRequest<StoredImage | undefined>, (kept) => oneIn(kept, id)),
+  put: (image: StoredImage) => tx<IDBValidKey>(IMAGES, "readwrite", (s) => s.put(image), (kept) => keep(kept, image)),
+  remove: (id: string) => tx(IMAGES, "readwrite", (s) => s.delete(id) as IDBRequest<undefined>, (kept) => void kept.delete(id)),
+  all: () => tx<StoredImage[]>(IMAGES, "readonly", (s) => s.getAll() as IDBRequest<StoredImage[]>, allIn),
 };
 
 export const LOCAL_PREFIX = "local:";

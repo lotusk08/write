@@ -18,7 +18,7 @@ import { useSignIn } from "./components/useSignIn.ts";
 import { docToHtml } from "./editor/bridge.ts";
 import type { JSONContent } from "./editor/doc.ts";
 import { createShareRoom, endShareRoom, fetchAppConfig, fetchPostSource, PasswordRejected, shareRoomState } from "./lib/api.ts";
-import { draftStore, isLocalSrc, keepSnapshot, NOTICE, resolveLocalSrc, restoreSnapshots, type Draft } from "./lib/db.ts";
+import { draftStore, isLocalSrc, keepSnapshot, NOTICE, resolveLocalSrc, restoreSnapshots, storesDrafts, type Draft } from "./lib/db.ts";
 import { createDraft, currentDoc, currentMeta, currentSource, draftLabel, newPostMeta, sortDrafts } from "./lib/draft.ts";
 import { downloadBlob, downloadText, printDocument } from "./lib/download.ts";
 import type { PinWritten } from "./lib/home.ts";
@@ -68,12 +68,14 @@ const LABELS: Record<ExportFormat, string> = {
 const SAVE_DEBOUNCE_MS = 600;
 const PARSE_DEBOUNCE_MS = 300;
 const DONE_MS = 1800;
+const NOT_STORED =
+  "This browser profile won't let the site save anything, so drafts last only while this tab is open. Export or publish before closing it.";
 
-let booting: Promise<{ drafts: Draft[]; settings: Settings; config: AppConfig | null }> | null = null;
+let booting: Promise<{ drafts: Draft[]; settings: Settings; config: AppConfig | null; lasting: boolean }> | null = null;
 
 function boot() {
   booting ??= (async () => {
-    const [kept, config] = await Promise.all([draftStore.all(), fetchAppConfig()]);
+    const [kept, config, lasting] = await Promise.all([draftStore.all(), fetchAppConfig(), storesDrafts()]);
     const stored = await restoreSnapshots(kept);
     const settings = config ? applyConfig(loadSettings(), config) : loadSettings();
     if (config) {
@@ -86,11 +88,11 @@ function boot() {
         meta: currentMeta(draft.meta),
         sourceText: currentSource(draft.sourceText),
       }));
-      return { drafts: sortDrafts(drafts), settings, config };
+      return { drafts: sortDrafts(drafts), settings, config, lasting };
     }
     const draft = createDraft();
     await draftStore.put(draft);
-    return { drafts: [draft], settings, config };
+    return { drafts: [draft], settings, config, lasting };
   })();
   return booting;
 }
@@ -108,6 +110,7 @@ const { toast, showToast } = useToast();
 const justDone = ref<DoneAction | null>(null);
 const exporting = ref(false);
 const ready = ref(false);
+const failed = ref<string | null>(null);
 const source = ref<string | null>(null);
 const session = shallowRef<ShareSession | null>(null);
 let shareRoom: typeof import("./lib/share.ts") | null = null;
@@ -1049,6 +1052,12 @@ const onLeave = (event: Event) => {
   }
 };
 const onNotice = (event: Event) => showToast((event as CustomEvent<string>).detail, "error");
+// With nothing stored, closing the tab loses every draft: ask first once any holds words.
+const holdUnsaved = (event: BeforeUnloadEvent) => {
+  if (pendingId !== null || drafts.value.some((draft) => draft.title.trim() || docToPlainText(draft.doc).trim())) {
+    event.preventDefault();
+  }
+};
 
 onMounted(() => {
   document.addEventListener("keydown", onKey);
@@ -1058,18 +1067,27 @@ onMounted(() => {
   window.addEventListener(NOTICE, onNotice);
   window.addEventListener("resize", placeToast);
   scheme.addEventListener("change", onScheme);
-  void boot().then(({ drafts: stored, settings: active, config: remote }) => {
-    if (remote) {
-      config.value = remote;
-      settings.value = active;
-    }
-    setSiteUrl(active.siteUrl);
-    drafts.value = stored;
-    currentId.value = stored[0].id;
-    ready.value = true;
-    openRequested();
-    preloadReader();
-  });
+  void boot()
+    .then(({ drafts: stored, settings: active, config: remote, lasting }) => {
+      if (remote) {
+        config.value = remote;
+        settings.value = active;
+      }
+      setSiteUrl(active.siteUrl);
+      drafts.value = stored;
+      currentId.value = stored[0].id;
+      ready.value = true;
+      if (!lasting) {
+        showToast(NOT_STORED, "error");
+        window.addEventListener("beforeunload", holdUnsaved);
+      }
+      openRequested();
+      preloadReader();
+    })
+    .catch((cause: unknown) => {
+      console.error("Could not open write", cause);
+      failed.value = errorText(cause);
+    });
 });
 
 onBeforeUnmount(() => {
@@ -1078,6 +1096,7 @@ onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", onLeave);
   window.removeEventListener("pagehide", onLeave);
   window.removeEventListener(NOTICE, onNotice);
+  window.removeEventListener("beforeunload", holdUnsaved);
   window.removeEventListener("resize", placeToast);
   window.cancelAnimationFrame(placing);
   panelWatch.disconnect();
@@ -1087,7 +1106,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="!ready || !current" class="empty">Loading…</div>
+  <div v-if="!ready || !current" class="empty" :role="failed ? 'alert' : undefined">
+    {{ failed ? `Could not open write. ${failed}` : "Loading…" }}
+  </div>
   <div v-else class="app" :data-focus="settings.focusMode">
     <DraftRail
       v-if="!settings.focusMode"

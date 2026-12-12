@@ -3,7 +3,7 @@ import type { PostMeta, PublishResult, SitePhoto } from "../../shared/types.ts";
 import { fetchSitePhotos, publish, uploadPhoto } from "./api.ts";
 import { becomesWebp, toWebp } from "./webp.ts";
 import type { Draft, StoredImage } from "./db.ts";
-import { draftStore, imageStore, isLocalSrc, localId } from "./db.ts";
+import { draftStore, imageStore, isLocalSrc, localId, storesDrafts } from "./db.ts";
 import { blobToBase64, extensionFor, keepsLocation, MAX_UPLOAD_BYTES, tooBig, withoutLocation } from "./images.ts";
 import { buildPostFile } from "./markdown.ts";
 import { originalSrc } from "./site.ts";
@@ -253,7 +253,9 @@ export async function markdownForExport(draft: Draft, settings: Settings): Promi
 const MAX_KEEP = 500;
 
 async function videoPlan(draft: Draft, markdown: string): Promise<{ retire: string[]; keep: string[]; sweep: boolean }> {
-  const others = await draftStore.all().catch(() => null);
+  // Drafts held only in this tab say nothing of those the browser kept before
+  // it stopped storing: no sweep, so their videos stay.
+  const others = (await storesDrafts()) ? await draftStore.all().catch(() => null) : null;
   if (!others) {
     return { retire: [], keep: [], sweep: false };
   }
