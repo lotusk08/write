@@ -40,6 +40,7 @@ import {
 } from "../shared/media.ts";
 import { decoded, fileDate, servedName, stem, trimSlashes } from "../shared/paths.ts";
 import { readPin } from "../shared/pin.ts";
+import { handleMcp } from "./mcp.ts";
 import { redirectSources, REDIRECTS_PATH } from "../shared/redirects.ts";
 import {
   ALGORITHMS,
@@ -76,6 +77,7 @@ export interface Env {
   PAGES_DIR?: string;
   MEDIA?: R2Bucket;
   MEDIA_URL?: string;
+  MCP_TOKEN?: string;
 }
 
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
@@ -1267,6 +1269,10 @@ const ROUTES = new Map<string, [method: "GET" | "POST" | "PUT", handle: Handler]
 
 async function route(request: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(request.url);
+  if (pathname === "/mcp") {
+    const { postsDir, draftsDir } = dirs(env);
+    return handleMcp(request, env, { postsDir, draftsDir, siteFile, sameSecret });
+  }
   const share = SHARE_PATH.exec(pathname);
   if (share) {
     return handleShareRoom(request, env, share[1]);

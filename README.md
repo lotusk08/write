@@ -139,6 +139,29 @@ Shortcuts: `⌘S` save now · `⌘⇧N` new draft · `⌘\` open/close the menu 
 `⌘⇧C` copy Markdown · plus the usual Markdown input rules (`#`, `-`, `1.`, `>`,
 ` ``` `, `---`).
 
+## Use with Claude (MCP)
+
+The Worker serves a remote MCP server at `/mcp` (`worker/mcp.ts`) that reads and writes the blog repo with the same `GITHUB_TOKEN`. It stays off until it has its own token:
+
+```bash
+openssl rand -base64 32          # make a long random token
+npx wrangler secret put MCP_TOKEN
+```
+
+1. In claude.ai or the Claude apps, go to **Customize › Connectors › Add custom connector**.
+2. URL: `https://write.stevehoang.com/mcp`.
+3. Authentication: choose **API key**, send it as **Authorization: Bearer** and paste `MCP_TOKEN`. Or, where the dialog shows **Request headers**, add `Authorization` with the value `Bearer <MCP_TOKEN>`.
+
+| Tool | What it does |
+| - | - |
+| `list_posts` | Every post and draft: path, title, date, hidden and pinned |
+| `read_post` | One post or draft as Markdown, with the version it was read at |
+| `list_tags` | The topics already on the site |
+| `save_draft` | Creates or updates a draft in `src/drafts` |
+| `publish_post` | Writes a post to `src/posts` and removes its draft in the same commit |
+
+Claude is told to show you the whole post and get your yes before it publishes. Every write names the version it read, so a post changed meanwhile is refused instead of overwritten. Commits from Claude end in "(from Claude)".
+
 ## Local development
 
 ```bash
