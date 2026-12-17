@@ -85,10 +85,25 @@ async function tx<T>(
   return new Promise<T>((resolve, reject) => {
     const transaction = db.transaction(store, mode);
     const request = run(transaction.objectStore(store));
-    transaction.oncomplete = () => resolve(request.result);
+    // Read the result only once the request itself has succeeded. Chrome can
+    // fire the transaction's complete event before that (large drafts are
+    // read back in pieces), and reading request.result then throws
+    // "The request has not finished". So wait for both events, in either order.
+    let succeeded = false;
+    let completed = false;
+    let value: T;
+    const settle = () => succeeded && completed && resolve(value);
+    request.onsuccess = () => {
+      value = request.result;
+      succeeded = true;
+      settle();
+    };
+    transaction.oncomplete = () => {
+      completed = true;
+      settle();
+    };
     request.onerror = () => reject(request.error);
     transaction.onabort = () => reject(transaction.error ?? request.error);
-    transaction.commit?.();
   });
 }
 
